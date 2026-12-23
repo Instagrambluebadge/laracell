@@ -157,12 +157,12 @@ export const AdminProvidersPage: React.FC = () => {
     setProviderModalOpen(false);
   };
 
-  const handleDeleteProvider = (p: ProviderConfig) => {
+  const handleDeleteProvider = async (p: ProviderConfig) => {
     if (!currentUser) return;
     if (window.confirm(`Disconnect and remove provider "${p.name}"?`)) {
-      const res = store.deleteProvider(currentUser.id, p.id);
+      const res = await store.deleteProvider(currentUser.id, p.id);
       if (!res.success && res.error) {
-        alert(res.error);
+        setTestResult({ id: p.id, success: false, msg: res.error });
       }
     }
   };

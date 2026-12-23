@@ -149,11 +149,11 @@ export const AdminNumbersPage: React.FC = () => {
   };
 
   // Execute Bulk Update
-  const handleExecuteBulkUpdate = (e: React.FormEvent) => {
+  const handleExecuteBulkUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
 
-    const res = store.bulkUpdateServicePrices(currentUser.id, {
+    const res = await store.bulkUpdateServicePrices(currentUser.id, {
       percentage: bulkPercentage,
       mode: bulkMode,
       category: bulkCategory === 'all' ? undefined : bulkCategory,

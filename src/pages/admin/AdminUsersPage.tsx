@@ -46,9 +46,9 @@ export const AdminUsersPage: React.FC = () => {
   const [createUserModalOpen, setCreateUserModalOpen] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
-  const [newUserPassword, setNewUserPassword] = useState('demo123456');
-  const [newUserRole, setNewUserRole] = useState<'user' | 'admin'>('user');
-  const [newUserBalance, setNewUserBalance] = useState<number>(10);
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'customer' | 'support_agent' | 'finance_manager' | 'admin'>('customer');
+  const [newUserBalance, setNewUserBalance] = useState<number>(0);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
 
   const filteredUsers = users.filter(u => {
@@ -67,7 +67,7 @@ export const AdminUsersPage: React.FC = () => {
     setAdjustModalOpen(true);
   };
 
-  const handleConfirmAdjust = (e: React.FormEvent) => {
+  const handleConfirmAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser || !adjustTargetUser) return;
 
@@ -76,7 +76,7 @@ export const AdminUsersPage: React.FC = () => {
       return;
     }
 
-    const res = store.adminAdjustBalance(currentUser.id, adjustTargetUser.id, adjustAmount, adjustReason.trim());
+    const res = await store.adminAdjustBalance(currentUser.id, adjustTargetUser.id, adjustAmount, adjustReason.trim());
     if (res.success) {
       setAdjustModalOpen(false);
       setAdjustTargetUser(null);
@@ -101,70 +101,41 @@ export const AdminUsersPage: React.FC = () => {
   const generateRandomUserPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$';
     let res = '';
-    for (let i = 0; i < 10; i++) {
-      res += chars.charAt(Math.floor(Math.random() * chars.length));
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) {
+      res += chars.charAt(bytes[i] % chars.length);
     }
     setNewPassword(res);
   };
 
-  const handleConfirmPasswordReset = (e: React.FormEvent) => {
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !passwordTargetUser) return;
-
-    if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters.');
-      return;
-    }
-
-    const res = store.adminResetUserPassword(currentUser.id, passwordTargetUser.id, newPassword, passwordReason);
-    if (res.success) {
-      setPasswordSuccess(`Password for ${passwordTargetUser.email} has been updated.`);
-      setTimeout(() => {
-        setPasswordModalOpen(false);
-        setPasswordTargetUser(null);
-      }, 1500);
-    } else {
-      setPasswordError(res.error || 'Failed to update password');
-    }
+    if (!passwordTargetUser) return;
+    setPasswordError('For security, trigger a password recovery email from the Forgot Password flow. Direct admin password viewing/overwriting is disabled.');
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) return;
-    setCreateUserError(null);
-
-    const res = store.adminCreateUser(currentUser.id, {
-      fullName: newUserName.trim(),
-      email: newUserEmail.trim(),
-      password: newUserPassword,
-      role: newUserRole,
-      balance: newUserBalance,
-    });
-
-    if (res.success) {
-      setCreateUserModalOpen(false);
-      setNewUserName('');
-      setNewUserEmail('');
-      setNewUserPassword('demo123456');
-    } else {
-      setCreateUserError(res.error || 'Failed to create user');
-    }
+    setCreateUserError('New users must register through the public signup flow so password verification and email ownership checks run.');
   };
 
-  const handleStatusChange = (user: User, status: UserStatus) => {
-    if (!currentUser) return;
+  const handleStatusChange = async (user: User, status: UserStatus) => {
+    if (!currentUser || status === 'pending_deletion') return;
     const reason = window.prompt(`Enter mandatory reason for changing ${user.fullName}'s status to "${status}":`);
     if (reason && reason.trim()) {
-      store.adminSetUserStatus(currentUser.id, user.id, status, reason.trim());
+      const res = await store.adminSetUserStatus(currentUser.id, user.id, status, reason.trim());
+      if (!res.success) setAdjustError(res.error || 'Status update failed.');
     }
   };
 
-  const handleRoleToggle = (user: User) => {
+  const handleRoleToggle = async (user: User) => {
     if (!currentUser) return;
-    const newRole = user.role === 'admin' ? 'user' : 'admin';
+    const newRole = user.role === 'admin' ? 'customer' : 'admin';
     const reason = window.prompt(`Confirm changing ${user.fullName} role to "${newRole}". Enter audit reason:`);
     if (reason && reason.trim()) {
-      store.adminSetUserRole(currentUser.id, user.id, newRole, reason.trim());
+      const res = await store.adminSetUserRole(currentUser.id, user.id, newRole, reason.trim());
+      if (!res.success) setAdjustError(res.error || 'Role update failed.');
     }
   };
 

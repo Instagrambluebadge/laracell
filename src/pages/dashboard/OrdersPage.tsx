@@ -229,30 +229,17 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onNavigate }) => {
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {order.status === 'waiting_sms' && (
-                          <>
-                            <button
-                              onClick={() => {
-                                store.forceDeliverDemoSMS(order.id);
-                              }}
-                              className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-2xs flex items-center gap-1"
-                              title="Demo mode: force SMS arrival"
-                            >
-                              <Send className="w-3 h-3" />
-                              <span>Test SMS</span>
-                            </button>
-
-                            <button
-                              onClick={async () => {
-                                if (window.confirm('Cancel number and refund balance?')) {
-                                  await store.cancelOrder(order.id);
-                                }
-                              }}
-                              className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 font-semibold text-[11px]"
-                              title="Cancel & Refund"
-                            >
-                              Cancel Line
-                            </button>
-                          </>
+                          <button
+                            onClick={async () => {
+                              if (window.confirm('Cancel number and refund balance?')) {
+                                await store.cancelOrder(order.id);
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950 font-semibold text-[11px]"
+                            title="Cancel & Refund"
+                          >
+                            Cancel Line
+                          </button>
                         )}
 
                         {order.smsCode && (

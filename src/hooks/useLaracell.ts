@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { stateStore, AppState } from '../services/storage/stateStore';
 
+const ADMIN_ROLES = new Set(['super_admin', 'admin', 'support_agent', 'finance_manager']);
+
 export function useLaracell() {
   const [state, setState] = useState<AppState>(stateStore.getState());
 
@@ -16,6 +18,6 @@ export function useLaracell() {
     store: stateStore,
     currentUser: state.currentUser,
     isAuthenticated: Boolean(state.currentUser),
-    isAdmin: state.currentUser?.role === 'admin',
+    isAdmin: Boolean(state.currentUser && ADMIN_ROLES.has(state.currentUser.role)),
   };
 }

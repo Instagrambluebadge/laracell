@@ -1,23 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLaracell } from '../../hooks/useLaracell';
+import { apiRequest } from '../../services/api/apiClient';
 import {
   User as UserIcon,
-  Mail,
-  Phone,
-  Calendar,
   Shield,
-  Key,
   Lock,
-  Bell,
   CheckCircle2,
   AlertCircle,
-  Save,
   Eye,
   EyeOff,
-  Sparkles,
   Smartphone,
-  ExternalLink,
   ShieldCheck,
+  Trash2,
+  LogOut,
+  Mail,
+  History,
 } from 'lucide-react';
 
 interface ProfilePageProps {
@@ -25,456 +22,563 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
-  const { currentUser, store, isAdmin } = useLaracell();
-  
-  const [activeTab, setActiveTab] = useState<'profile' | 'password' | 'security'>('password'); // Default to password so it is immediately visible!
-  
-  // Profile form state
+  const { currentUser, store, isAdmin, mfaEnrollmentRequired } = useLaracell();
+  const [activeTab, setActiveTab] = useState<'security' | 'password' | 'sessions' | 'profile'>(
+    mfaEnrollmentRequired ? 'security' : 'security'
+  );
+
+  // Profile state
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
-  const [twoFactor, setTwoFactor] = useState(currentUser?.twoFactorEnabled || false);
-  
+
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
-  const [showConfirmPass, setShowConfirmPass] = useState(false);
 
+  // TOTP 2FA enrollment state
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; qrCodeDataUrl: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [disablePassword, setDisablePassword] = useState('');
+
+  // Sessions & login history state
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [loginHistory, setLoginHistory] = useState<any[]>([]);
+
+  // Account deletion request
+  const [deleteReason, setDeleteReason] = useState('');
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeTab === 'sessions') {
+      void loadSecurityActivity();
+    }
+  }, [activeTab, currentUser]);
+
+  const loadSecurityActivity = async () => {
+    try {
+      const [sesRes, logRes] = await Promise.all([
+        apiRequest<{ sessions: any[] }>('/auth/sessions'),
+        apiRequest<{ history: any[] }>('/auth/login-activity'),
+      ]);
+      setSessions(sesRes.sessions || []);
+      setLoginHistory(logRes.history || []);
+    } catch {
+      // ignore transient error
+    }
+  };
 
   if (!currentUser) return null;
 
-  const handleUpdateProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    store.updateProfile({
-      fullName,
-      phone,
-      twoFactorEnabled: twoFactor,
-    });
-    setMessage({ text: 'Profile details updated successfully.', type: 'success' });
-    setTimeout(() => setMessage(null), 3000);
+  const notify = (text: string, type: 'success' | 'error') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage(null), 5000);
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage(null);
-
     if (newPassword !== confirmNewPassword) {
-      setMessage({ text: 'New passwords do not match. Please verify.', type: 'error' });
-      return;
+      return notify('New passwords do not match.', 'error');
     }
-    if (newPassword.length < 6) {
-      setMessage({ text: 'New password must be at least 6 characters long.', type: 'error' });
-      return;
-    }
-
-    const res = store.changePassword(currentUser.id, currentPassword, newPassword);
+    const res = await store.changePassword(currentUser.id, currentPassword, newPassword);
     if (res.success) {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      setMessage({
-        text: 'Your password has been changed successfully and is now active for future logins.',
-        type: 'success',
-      });
-      setTimeout(() => setMessage(null), 4000);
+      notify('Password updated. All other active device sessions have been signed out.', 'success');
     } else {
-      setMessage({ text: res.error || 'Failed to change password.', type: 'error' });
+      notify(res.error || 'Failed to change password.', 'error');
     }
   };
 
-  // Password strength calculator
-  const getPasswordStrength = (pass: string) => {
-    if (!pass) return { score: 0, text: 'Empty', color: 'bg-slate-200' };
-    let score = 0;
-    if (pass.length >= 6) score += 1;
-    if (pass.length >= 10) score += 1;
-    if (/[A-Z]/.test(pass) && /[a-z]/.test(pass)) score += 1;
-    if (/[0-9]/.test(pass) && /[^A-Za-z0-9]/.test(pass)) score += 1;
-
-    if (score <= 1) return { score: 25, text: 'Weak', color: 'bg-rose-500' };
-    if (score === 2) return { score: 50, text: 'Fair', color: 'bg-amber-500' };
-    if (score === 3) return { score: 75, text: 'Good', color: 'bg-sky-500' };
-    return { score: 100, text: 'Very Strong', color: 'bg-emerald-500' };
+  const handleStartMfaSetup = async () => {
+    try {
+      const res = await apiRequest<{ secret: string; qrCodeDataUrl: string }>('/auth/mfa/setup', { method: 'POST' });
+      setMfaSetup(res);
+      setRecoveryCodes(null);
+      setTotpCode('');
+    } catch (err: any) {
+      notify(err.message || 'Unable to start 2FA setup.', 'error');
+    }
   };
 
-  const strength = getPasswordStrength(newPassword);
+  const handleEnableMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest<{ recoveryCodes: string[]; message: string }>('/auth/mfa/verify-enable', {
+        method: 'POST',
+        body: { code: totpCode.trim() },
+      });
+      setRecoveryCodes(res.recoveryCodes);
+      setMfaSetup(null);
+      setTotpCode('');
+      await store.bootstrapSession();
+      notify(res.message, 'success');
+    } catch (err: any) {
+      notify(err.message || 'Invalid authenticator code.', 'error');
+    }
+  };
+
+  const handleDisableMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest<{ message: string }>('/auth/mfa/disable', {
+        method: 'POST',
+        body: { password: disablePassword },
+      });
+      setDisablePassword('');
+      await store.bootstrapSession();
+      notify(res.message, 'success');
+    } catch (err: any) {
+      notify(err.message || 'Could not disable 2FA.', 'error');
+    }
+  };
+
+  const handleRevokeSession = async (id: string) => {
+    try {
+      await apiRequest(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await loadSecurityActivity();
+      notify('Session revoked.', 'success');
+    } catch (err: any) {
+      notify(err.message || 'Failed to revoke session.', 'error');
+    }
+  };
+
+  const handleRevokeAllOther = async () => {
+    try {
+      await apiRequest('/auth/sessions/revoke-all', { method: 'POST' });
+      await loadSecurityActivity();
+      notify('All other sessions signed out.', 'success');
+    } catch (err: any) {
+      notify(err.message || 'Failed to revoke sessions.', 'error');
+    }
+  };
+
+  const handleResendVerification = async () => {
+    try {
+      const res = await apiRequest<{ message: string }>('/auth/resend-verification', { method: 'POST' });
+      notify(res.message, 'success');
+    } catch (err: any) {
+      notify(err.message || 'Could not resend verification email.', 'error');
+    }
+  };
+
+  const handleRequestDeletion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest<{ message: string }>('/auth/account/request-deletion', {
+        method: 'POST',
+        body: { reason: deleteReason || 'User requested account deletion' },
+      });
+      notify(res.message, 'success');
+      await store.bootstrapSession();
+    } catch (err: any) {
+      notify(err.message || 'Request failed.', 'error');
+    }
+  };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      {/* Header */}
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-            Account Center
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-            Profile &amp; Security Settings
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Profile &amp; Security
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Manage your personal profile details, change your account password, and configure security.
+          <p className="text-xs text-slate-500 mt-1">
+            Manage two-factor authentication, password credentials, active sessions, and login history.
           </p>
         </div>
-
-        {isAdmin && (
+        {isAdmin && !mfaEnrollmentRequired && (
           <button
-            onClick={() => onNavigate('/admin')}
-            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md self-start sm:self-auto transition-colors"
+            type="button"
+            onClick={() => onNavigate('/admin/security')}
+            className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold text-xs flex items-center gap-1.5 self-start"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Open SuperAdmin Console</span>
+            <span>Security Console</span>
           </button>
         )}
       </div>
 
+      {mfaEnrollmentRequired && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <div>
+            <p className="font-bold">Mandatory Administrator 2FA Required</p>
+            <p className="mt-0.5">
+              Enable TOTP Two-Factor Authentication below to unlock access to the Admin Console and security settings.
+            </p>
+          </div>
+        </div>
+      )}
+
       {message && (
         <div
-          className={`p-4 rounded-2xl text-xs flex items-center gap-2 ${
+          className={`p-3.5 rounded-xl text-xs flex items-center gap-2 border ${
             message.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
           }`}
         >
-          {message.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-          )}
+          {message.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
           <span>{message.text}</span>
         </div>
       )}
 
-      {/* Account Info Cards */}
+      {/* Account Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Full Name</span>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <span className="text-[11px] font-semibold text-slate-400">Account</span>
           <div className="font-bold text-sm text-slate-900 dark:text-white mt-1 truncate">{currentUser.fullName}</div>
-          <span className="text-[10px] text-slate-400">Registered Name</span>
+          <span className="text-[11px] text-slate-500 capitalize">{currentUser.role.replace('_', ' ')}</span>
         </div>
-
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Email Address</span>
-          <div className="font-bold text-sm text-slate-900 dark:text-white mt-1 truncate">{currentUser.email}</div>
-          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">&bull; Verified</span>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <span className="text-[11px] font-semibold text-slate-400">Email Status</span>
+          <div className="font-semibold text-xs text-slate-900 dark:text-white mt-1 truncate">{currentUser.email}</div>
+          {currentUser.emailVerified ? (
+            <span className="text-[11px] text-emerald-600 font-semibold">Verified</span>
+          ) : (
+            <button type="button" onClick={handleResendVerification} className="text-[11px] text-sky-600 hover:underline flex items-center gap-1 mt-0.5">
+              <Mail className="w-3 h-3" /> Send verification link
+            </button>
+          )}
         </div>
-
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Current Balance</span>
-          <div className="font-bold text-base font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <span className="text-[11px] font-semibold text-slate-400">Wallet Balance</span>
+          <div className="font-bold text-base font-mono text-slate-900 dark:text-white mt-1">
             ${currentUser.balance.toFixed(2)} {currentUser.currency}
           </div>
-          <span className="text-[10px] text-slate-400">Available Funds</span>
+          <span className="text-[11px] text-slate-500">Ledger verified</span>
         </div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <span className="text-[11px] font-semibold text-slate-400">2FA Protection</span>
+          <div className={`font-bold text-sm mt-1 ${currentUser.twoFactorEnabled ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {currentUser.twoFactorEnabled ? 'Enabled (TOTP)' : 'Not Enabled'}
+          </div>
+          <span className="text-[11px] text-slate-500">Authenticator app</span>
+        </div>
+      </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Account Role</span>
-          <div className="mt-1">
-            <span
-              className={`px-2 py-0.5 rounded-full font-bold text-xs uppercase ${
-                currentUser.role === 'admin'
-                  ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
-                  : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600'
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800 pb-2">
+        {[
+          { id: 'security', label: 'Two-Factor Auth', icon: Shield },
+          { id: 'password', label: 'Change Password', icon: Lock },
+          { id: 'sessions', label: 'Sessions & Activity', icon: History },
+          { id: 'profile', label: 'Account Details', icon: UserIcon },
+        ].map(tab => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              type="button"
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                active
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              {currentUser.role}
-            </span>
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 2FA Tab */}
+      {activeTab === 'security' && (
+        <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">TOTP Authenticator App (2FA)</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Protect your account with Google Authenticator, Authy, 1Password, or any RFC 6238 authenticator app.
+            </p>
           </div>
-          <span className="text-[10px] text-slate-400">
-            {currentUser.role === 'admin' ? 'SuperAdmin Privileges' : 'Verified Client'}
-          </span>
-        </div>
-      </div>
 
-      {/* Profile & Security Navigation Tabs */}
-      <div className="inline-flex p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs">
-        <button
-          onClick={() => setActiveTab('password')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'password'
-              ? 'bg-sky-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Lock className="w-3.5 h-3.5" />
-          <span>Change Password</span>
-        </button>
+          {!currentUser.twoFactorEnabled && !mfaSetup && (
+            <button
+              type="button"
+              onClick={handleStartMfaSetup}
+              className="px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 text-white font-semibold text-xs"
+            >
+              Set Up Two-Factor Authentication
+            </button>
+          )}
 
-        <button
-          onClick={() => setActiveTab('profile')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'profile'
-              ? 'bg-sky-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <UserIcon className="w-3.5 h-3.5" />
-          <span>Personal Details</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('security')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'security'
-              ? 'bg-sky-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span>2FA &amp; Security</span>
-        </button>
-      </div>
-
-      {/* TAB 1: CHANGE PASSWORD FORM */}
-      {activeTab === 'password' && (
-        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Lock className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                Change Account Password
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Update your credentials. Minimum 6 characters required.
+          {mfaSetup && (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-4">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                1. Scan this QR code with your authenticator app:
               </p>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+                <img src={mfaSetup.qrCodeDataUrl} alt="2FA QR code" className="w-40 h-40 rounded-lg border border-slate-200 bg-white p-1" />
+                <div className="space-y-2 text-xs">
+                  <span className="text-slate-500 block">Manual setup key:</span>
+                  <code className="block px-3 py-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 font-mono text-xs break-all">
+                    {mfaSetup.secret}
+                  </code>
+                </div>
+              </div>
+              <form onSubmit={handleEnableMfa} className="space-y-3 max-w-xs">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  2. Enter the 6-digit verification code:
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={e => setTotpCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-mono tracking-widest"
+                  required
+                />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">
+                  Verify &amp; Enable 2FA
+                </button>
+              </form>
             </div>
+          )}
 
-            <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">
-              Default password: <strong className="font-mono text-slate-900 dark:text-white">demo123456</strong>
-            </span>
+          {recoveryCodes && (
+            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
+              <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                Save Your One-Time Backup Recovery Codes
+              </p>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                These codes are hashed on our server and will not be shown again. Store them in a secure password manager.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+                {recoveryCodes.map(code => (
+                  <code key={code} className="px-2.5 py-1.5 bg-white dark:bg-slate-900 rounded border border-amber-200 dark:border-amber-700 text-xs font-mono text-center font-bold">
+                    {code}
+                  </code>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {currentUser.twoFactorEnabled && !isAdmin && (
+            <form onSubmit={handleDisableMfa} className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3 max-w-sm">
+              <p className="text-xs text-slate-500">To disable 2FA, confirm your current password:</p>
+              <input
+                type="password"
+                value={disablePassword}
+                onChange={e => setDisablePassword(e.target.value)}
+                placeholder="Current password"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
+                required
+              />
+              <button type="submit" className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs">
+                Disable 2FA
+              </button>
+            </form>
+          )}
+          {currentUser.twoFactorEnabled && isAdmin && (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+              2FA is active and mandatory for administrator accounts.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Password Tab */}
+      {activeTab === 'password' && (
+        <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Change Password</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Changing your password invalidates pending reset links and signs out all other active devices.
+            </p>
           </div>
-
-          <form onSubmit={handleChangePassword} className="space-y-4 max-w-xl">
-            {/* Current Password */}
+          <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Current Password
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Current Password</label>
               <div className="relative">
                 <input
                   type={showCurrentPass ? 'text' : 'password'}
                   value={currentPassword}
                   onChange={e => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password (demo123456)"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:outline-hidden focus:border-sky-500"
+                  className="w-full px-3.5 py-2 pr-10 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                   required
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPass(!showCurrentPass)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
+                <button type="button" onClick={() => setShowCurrentPass(!showCurrentPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                   {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
-                For demo accounts, use <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono text-slate-700 dark:text-slate-300">demo123456</code>.
-              </p>
             </div>
-
-            {/* New Password */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                New Password
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">New Password</label>
               <div className="relative">
                 <input
                   type={showNewPass ? 'text' : 'password'}
                   value={newPassword}
                   onChange={e => setNewPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:outline-hidden focus:border-sky-500"
+                  placeholder="Min 10 chars, upper, lower & number"
+                  className="w-full px-3.5 py-2 pr-10 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                   required
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPass(!showNewPass)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
+                <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                   {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-
-              {/* Password strength indicator */}
-              {newPassword && (
-                <div className="mt-2 space-y-1">
-                  <div className="flex justify-between text-[10px] text-slate-500">
-                    <span>Password Strength: <strong>{strength.text}</strong></span>
-                    <span>{strength.score}%</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${strength.color} transition-all duration-300`}
-                      style={{ width: `${strength.score}%` }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
-
-            {/* Confirm New Password */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Confirm New Password
-              </label>
-              <div className="relative">
-                <input
-                  type={showConfirmPass ? 'text' : 'password'}
-                  value={confirmNewPassword}
-                  onChange={e => setConfirmNewPassword(e.target.value)}
-                  placeholder="Repeat new password"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:outline-hidden focus:border-sky-500"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPass(!showConfirmPass)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Confirm New Password</label>
+              <input
+                type="password"
+                value={confirmNewPassword}
+                onChange={e => setConfirmNewPassword(e.target.value)}
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
+                required
+              />
             </div>
-
-            <div className="pt-3">
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-md transition-colors flex items-center gap-1.5"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Save New Password</span>
-              </button>
-            </div>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 text-white font-semibold text-xs">
+              Update Password
+            </button>
           </form>
         </div>
       )}
 
-      {/* TAB 2: PERSONAL DETAILS */}
-      {activeTab === 'profile' && (
-        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <UserIcon className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-            Personal Details
-          </h2>
+      {/* Sessions & Activity Tab */}
+      {activeTab === 'sessions' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Active Device Sessions</h2>
+              <button
+                type="button"
+                onClick={handleRevokeAllOther}
+                className="text-xs font-semibold text-rose-600 hover:underline flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign out all other devices
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {sessions.map(s => (
+                <div key={s.id} className="py-3 flex items-center justify-between text-xs gap-4">
+                  <div className="flex items-center gap-3">
+                    <Smartphone className="w-4 h-4 text-slate-400 shrink-0" />
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {s.deviceLabel} {s.isCurrent && <span className="text-emerald-600 ml-1">(Current)</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        IP: {s.ipAddress} &bull; Last active {new Date(s.lastActiveAt).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  {!s.isCurrent && (
+                    <button type="button" onClick={() => handleRevokeSession(s.id)} className="text-xs text-rose-600 hover:underline font-medium">
+                      Revoke
+                    </button>
+                  )}
+                </div>
+              ))}
+              {sessions.length === 0 && <p className="text-xs text-slate-500 py-4">No active sessions found.</p>}
+            </div>
+          </div>
 
-          <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Recent Login History</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-slate-500 border-b border-slate-100 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2 pr-4">Time</th>
+                    <th className="py-2 pr-4">IP Address</th>
+                    <th className="py-2 pr-4">Result</th>
+                    <th className="py-2">Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {loginHistory.map(item => (
+                    <tr key={item.id}>
+                      <td className="py-2 pr-4 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-2 pr-4 font-mono">{item.ipAddress}</td>
+                      <td className="py-2 pr-4 font-semibold">
+                        <span className={item.success ? 'text-emerald-600' : 'text-rose-600'}>
+                          {item.success ? 'Success' : 'Failed'}
+                        </span>
+                      </td>
+                      <td className="py-2 text-slate-500">
+                        {item.suspicious ? 'Unusual activity flagged' : item.failureReason || 'Verified sign-in'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Account Details & Deletion Request Tab */}
+      {activeTab === 'profile' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Profile Information</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name
-                </label>
+                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Full Name</label>
                 <input
                   type="text"
                   value={fullName}
                   onChange={e => setFullName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:outline-hidden focus:border-sky-500"
-                  required
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  disabled
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Contact Phone Number
-                </label>
+                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Phone</label>
                 <input
                   type="text"
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
-                  placeholder="+255 7XX XXX XXX"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:outline-hidden focus:border-sky-500"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  disabled
                 />
               </div>
             </div>
-
-            <div className="pt-2 flex items-center justify-end">
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5"
-              >
-                <Save className="w-3.5 h-3.5" />
-                Save Profile Details
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* TAB 3: 2FA & SECURITY */}
-      {activeTab === 'security' && (
-        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            Security &amp; Multi-Factor Authentication
-          </h2>
-
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
-            <div>
-              <p className="font-bold text-xs text-slate-900 dark:text-white">
-                Two-Factor Authentication (2FA)
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Requires OTP code confirmation for high-value wallet withdrawals and login attempts.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                const nextVal = !twoFactor;
-                setTwoFactor(nextVal);
-                store.updateProfile({ twoFactorEnabled: nextVal });
-                setMessage({
-                  text: `Two-factor authentication has been ${nextVal ? 'enabled' : 'disabled'}.`,
-                  type: 'success',
-                });
-                setTimeout(() => setMessage(null), 3000);
-              }}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-                twoFactor
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {twoFactor ? 'Enabled' : 'Disabled'}
-            </button>
           </div>
 
-          <div className="space-y-3">
-            <h3 className="font-bold text-xs text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-              Active Security Sessions
-            </h3>
-            <div className="p-4 rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center font-bold">
-                  <Smartphone className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">Current Session (Browser)</div>
-                  <div className="text-[10px] text-slate-400">IP: 197.250.48.12 &bull; Active Now</div>
-                </div>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 text-[10px] font-bold">
-                Online
-              </span>
-            </div>
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-rose-200 dark:border-rose-900/60 space-y-3">
+            <h2 className="text-base font-bold text-rose-700 dark:text-rose-400 flex items-center gap-2">
+              <Trash2 className="w-4 h-4" />
+              Request Account Deletion
+            </h2>
+            <p className="text-xs text-slate-500">
+              Submit a formal account deletion request. Our compliance team will verify pending orders and wallet balances before finalizing deletion.
+            </p>
+            {currentUser.deletionRequestedAt ? (
+              <p className="text-xs font-semibold text-amber-600">
+                Deletion request submitted on {new Date(currentUser.deletionRequestedAt).toLocaleString()}.
+              </p>
+            ) : (
+              <form onSubmit={handleRequestDeletion} className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={e => setDeleteReason(e.target.value)}
+                  placeholder="Optional reason for closing account"
+                  className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
+                />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shrink-0">
+                  Submit Deletion Request
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
-
-      {/* Quick Link to Developer API Keys */}
-      <div className="p-6 rounded-3xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
-        <div>
-          <h3 className="font-bold text-sm text-slate-900 dark:text-white">API Developer Keys</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Configure programmatic access keys for high-volume virtual number activations.
-          </p>
-        </div>
-        <button
-          onClick={() => onNavigate('/api')}
-          className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-xs transition-colors shrink-0"
-        >
-          Manage API Keys
-        </button>
-      </div>
     </div>
   );
 };

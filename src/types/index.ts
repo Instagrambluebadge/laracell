@@ -1,10 +1,14 @@
-export type UserRole = 'user' | 'admin';
-export type UserStatus = 'active' | 'suspended' | 'banned';
+export type UserRole =
+  | 'super_admin'
+  | 'admin'
+  | 'support_agent'
+  | 'finance_manager'
+  | 'customer';
+export type UserStatus = 'active' | 'suspended' | 'banned' | 'pending_deletion';
 
 export interface User {
   id: string;
   email: string;
-  password?: string;
   fullName: string;
   phone?: string;
   role: UserRole;
@@ -17,6 +21,7 @@ export interface User {
   referralCount: number;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  deletionRequestedAt?: string | null;
   createdAt: string;
   lastLogin: string;
 }

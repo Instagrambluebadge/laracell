@@ -43,6 +43,7 @@ import { AdminProvidersPage } from './pages/admin/AdminProvidersPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
 import { AdminSupportPage } from './pages/admin/AdminSupportPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminSecurityPage } from './pages/admin/AdminSecurityPage';
 
 export default function App() {
   const { currentUser } = useLaracell();
@@ -52,8 +53,9 @@ export default function App() {
   // Sync hash routing with state
   useEffect(() => {
     const handleHashChange = () => {
-      const hash = window.location.hash.replace('#', '') || '/';
-      setCurrentRoute(hash);
+      const rawHash = window.location.hash.replace('#', '') || '/';
+      const cleanPath = rawHash.split('?')[0] || '/';
+      setCurrentRoute(cleanPath);
       window.scrollTo(0, 0);
     };
 
@@ -125,6 +127,12 @@ export default function App() {
     if (currentRoute === '/forgot-password') {
       return <AuthPages mode="forgot-password" onNavigate={navigateTo} />;
     }
+    if (currentRoute === '/reset-password') {
+      return <AuthPages mode="reset-password" onNavigate={navigateTo} />;
+    }
+    if (currentRoute === '/verify-email') {
+      return <AuthPages mode="verify-email" onNavigate={navigateTo} />;
+    }
     if (currentRoute === '/terms') {
       return <LegalPage pageType="terms" onNavigate={navigateTo} />;
     }
@@ -187,6 +195,7 @@ export default function App() {
       if (currentRoute === '/admin/services') adminComponent = <AdminServicesPage />;
       if (currentRoute === '/admin/providers') adminComponent = <AdminProvidersPage />;
       if (currentRoute === '/admin/audit-logs') adminComponent = <AdminAuditLogsPage />;
+      if (currentRoute === '/admin/security') adminComponent = <AdminSecurityPage />;
       if (currentRoute === '/admin/support') adminComponent = <AdminSupportPage />;
       if (currentRoute === '/admin/settings') adminComponent = <AdminSettingsPage />;
 

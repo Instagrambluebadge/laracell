@@ -168,11 +168,11 @@ export const AdminServicesPage: React.FC = () => {
   };
 
   // Execute Bulk Update
-  const handleExecuteBulkUpdate = (e: React.FormEvent) => {
+  const handleExecuteBulkUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
 
-    const res = store.bulkUpdateServicePrices(currentUser.id, {
+    const res = await store.bulkUpdateServicePrices(currentUser.id, {
       percentage: bulkPercentage,
       mode: bulkMode,
       category: bulkCategory === 'all' ? undefined : bulkCategory,
@@ -187,7 +187,7 @@ export const AdminServicesPage: React.FC = () => {
         setBulkSuccessNotice(null);
       }, 1600);
     } else {
-      alert(res.error || 'Failed to apply bulk update.');
+      setBulkSuccessNotice(res.error || 'Failed to apply bulk update.');
     }
   };
 

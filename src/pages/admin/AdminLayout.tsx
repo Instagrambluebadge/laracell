@@ -13,7 +13,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onNavigate,
   children,
 }) => {
-  const { currentUser, isAdmin, deposits, supportTickets } = useLaracell();
+  const { currentUser, isAdmin, mfaEnrollmentRequired, deposits, supportTickets } = useLaracell();
 
   const pendingDepositsCount = deposits.filter(d => d.status === 'pending').length;
   const openTicketsCount = supportTickets.filter(t => t.status === 'open').length;
@@ -26,7 +26,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
         <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">Administrator access required</h2>
         <p className="text-sm text-slate-500">
-          Switch to an admin account using Test Controls in the sidebar, or sign in with administrator credentials.
+          Please sign in with an authorized administrator account to access this console.
         </p>
         <button
           type="button"
@@ -39,8 +39,30 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     );
   }
 
+  if (mfaEnrollmentRequired) {
+    return (
+      <div className="max-w-md mx-auto my-24 p-8 bg-white dark:bg-slate-900 rounded-xl border border-amber-300 dark:border-amber-800 text-center space-y-4">
+        <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">Two-Factor Authentication Required</h2>
+        <p className="text-sm text-slate-500">
+          Administrator accounts must enable TOTP Two-Factor Authentication before accessing management tools.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('/profile')}
+          className="px-5 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold text-xs"
+        >
+          Enroll 2FA Now
+        </button>
+      </div>
+    );
+  }
+
   const adminNavItems = [
     { label: 'Overview', route: '/admin' },
+    { label: 'Security', route: '/admin/security' },
     { label: 'Users', route: '/admin/users' },
     {
       label: 'Deposits',

@@ -17,12 +17,6 @@ import {
   Menu,
   X,
   ArrowUpRight,
-  SlidersHorizontal,
-  Send,
-  RefreshCw,
-  Check,
-  UserCheck,
-  ShieldCheck,
 } from 'lucide-react';
 
 interface WorkspaceShellProps {
@@ -51,6 +45,7 @@ const ROUTE_TITLES: Record<string, { section: string; page: string }> = {
   '/admin/providers': { section: 'Administration', page: 'SMS Providers' },
   '/admin/support': { section: 'Administration', page: 'Support Tickets' },
   '/admin/audit-logs': { section: 'Administration', page: 'Audit Logs' },
+  '/admin/security': { section: 'Administration', page: 'Security & Monitoring' },
   '/admin/settings': { section: 'Administration', page: 'Global Settings' },
 };
 
@@ -63,8 +58,6 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const { currentUser, isAdmin, notifications, orders, smsMessages, store } = useLaracell();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [sandboxOpen, setSandboxOpen] = useState(false);
-  const [actionToast, setActionToast] = useState<string | null>(null);
 
   if (!currentUser) return null;
 
@@ -79,41 +72,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     setNotifOpen(false);
   };
 
-  const handleLogout = () => {
-    store.logout();
+  const handleLogout = async () => {
+    await store.logout();
     onNavigate('/');
-  };
-
-  const handleSimulateSms = () => {
-    const allWaiting = orders.filter(o => o.status === 'waiting_sms');
-    if (allWaiting.length > 0) {
-      store.forceDeliverDemoSMS(allWaiting[0].id);
-      setActionToast('Verification SMS delivered');
-      onNavigate('/sms');
-    } else {
-      setActionToast('Order a number first');
-      onNavigate('/numbers');
-    }
-    setTimeout(() => setActionToast(null), 2400);
-  };
-
-  const handleAddTestFunds = () => {
-    store.adminAdjustBalance(
-      currentUser.role === 'admin' ? currentUser.id : 'user_trent_admin',
-      currentUser.id,
-      10,
-      'Sandbox credit adjustment'
-    );
-    setActionToast('Added $10.00 credit');
-    setTimeout(() => setActionToast(null), 2000);
-  };
-
-  const handleReset = () => {
-    if (window.confirm('Reset all local sandbox data back to defaults?')) {
-      store.resetToDefaultDemo();
-      setActionToast('Sandbox reset');
-      setTimeout(() => setActionToast(null), 2000);
-    }
   };
 
   const navGroups = [
@@ -220,67 +181,21 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <Shield className={`w-4 h-4 shrink-0 ${currentRoute.startsWith('/admin') ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`} />
               <span>Admin Console</span>
             </button>
+            <button
+              type="button"
+              onClick={() => handleNav('/admin/security')}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap mt-0.5 ${
+                currentRoute === '/admin/security'
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-950 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-950 dark:hover:text-white'
+              }`}
+            >
+              <Shield className={`w-4 h-4 shrink-0 ${currentRoute === '/admin/security' ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`} />
+              <span>Security Center</span>
+            </button>
           </div>
         )}
       </nav>
-
-      {/* Collapsible Sandbox Tools Drawer inside sidebar */}
-      <div className="px-3 pb-2 border-t border-slate-200 dark:border-slate-800 pt-2">
-        <button
-          type="button"
-          onClick={() => setSandboxOpen(!sandboxOpen)}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-        >
-          <span className="flex items-center gap-2">
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Test Controls</span>
-          </span>
-          <span className="text-[11px] text-slate-400">{sandboxOpen ? 'Hide' : 'Show'}</span>
-        </button>
-
-        {sandboxOpen && (
-          <div className="mt-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-            {actionToast && (
-              <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 pb-1">
-                <Check className="w-3 h-3" />
-                <span>{actionToast}</span>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={handleSimulateSms}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-colors text-left"
-            >
-              <Send className="w-3.5 h-3.5 text-slate-400" />
-              <span>Deliver next SMS</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => store.switchUserRole(isAdmin ? 'user' : 'admin')}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-colors text-left"
-            >
-              {isAdmin ? <UserCheck className="w-3.5 h-3.5 text-slate-400" /> : <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />}
-              <span>Switch to {isAdmin ? 'User' : 'Admin'} view</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAddTestFunds}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-colors text-left"
-            >
-              <Plus className="w-3.5 h-3.5 text-slate-400" />
-              <span>Add $10 test credit</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-800 transition-colors text-left"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reset sandbox data</span>
-            </button>
-          </div>
-        )}
-      </div>
 
       {/* Account Footer */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">

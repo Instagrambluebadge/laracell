@@ -1,0 +1,13 @@
+/var/log/laracell/*.log {
+    daily
+    missingok
+    rotate 30
+    compress
+    delaycompress
+    notifempty
+    create 0640 laracell laracell
+    sharedscripts
+    postrotate
+        pm2 reloadLogs > /dev/null 2>&1 || true
+    endscript
+}

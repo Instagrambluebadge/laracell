@@ -26,7 +26,7 @@ export const ApiPage: React.FC<ApiPageProps> = ({ onNavigate }) => {
 
   const userKeys = currentUser ? apiKeys.filter(k => k.userId === currentUser.id && k.status === 'active') : [];
 
-  const handleGenerateKey = (e: React.FormEvent) => {
+  const handleGenerateKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) {
       onNavigate('/login');
@@ -34,7 +34,7 @@ export const ApiPage: React.FC<ApiPageProps> = ({ onNavigate }) => {
     }
     if (!newKeyName.trim()) return;
 
-    const res = store.createApiKey(newKeyName.trim());
+    const res = await store.createApiKey(newKeyName.trim());
     if (res.success && res.secretKey) {
       setJustGeneratedKey(res.secretKey);
       setNewKeyName('');

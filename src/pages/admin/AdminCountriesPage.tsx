@@ -79,11 +79,11 @@ export const AdminCountriesPage: React.FC = () => {
     setEditingCountry(null);
   };
 
-  const handleExecuteBulk = (e: React.FormEvent) => {
+  const handleExecuteBulk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
 
-    const res = store.bulkUpdateCountryPrices(currentUser.id, {
+    const res = await store.bulkUpdateCountryPrices(currentUser.id, {
       percentage: bulkPercentage,
       mode: bulkMode,
       reason: `Bulk ${bulkMode} of country lines by ${bulkPercentage}%`,

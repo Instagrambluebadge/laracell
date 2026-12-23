@@ -42,7 +42,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setTimeout(() => setCopiedRef(false), 2000);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
@@ -70,8 +70,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
       const phoneOrAcc = selectedMethod === 'mobile_money' ? phoneNumber : undefined;
 
-      const res = store.initiateDeposit(amount, selectedMethod, channelLabel, phoneOrAcc);
-      if (res.success) {
+      const res = await store.initiateDeposit(amount, selectedMethod, channelLabel, phoneOrAcc);
+      if (res.success && res.deposit) {
         setCreatedDeposit(res.deposit);
       } else {
         setErrorMessage(res.error || 'Failed to initiate deposit');
@@ -202,19 +202,6 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             >
               View in Wallet Transactions
             </button>
-            {currentUser?.role === 'admin' && (
-              <button
-                onClick={() => {
-                  store.approveDeposit(createdDeposit.id, currentUser.id, 'Instant Admin Sandbox Confirmation');
-                  handleClose();
-                  if (onSuccessNavigate) onSuccessNavigate('/wallet');
-                }}
-                className="py-2.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-colors"
-                title="Admin Quick Approve (Demo)"
-              >
-                Admin Approve Now
-              </button>
-            )}
           </div>
         </div>
       ) : (

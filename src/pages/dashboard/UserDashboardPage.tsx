@@ -164,18 +164,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                       <div className="inline-flex items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => {
-                            store.forceDeliverDemoSMS(order.id);
-                            onNavigate('/sms');
-                          }}
-                          className="text-xs font-semibold text-slate-900 dark:text-white hover:text-sky-600 dark:hover:text-sky-400 inline-flex items-center gap-1"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>Deliver SMS</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => store.cancelOrder(order.id)}
+                          onClick={() => void store.cancelOrder(order.id)}
                           className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline"
                         >
                           Cancel
