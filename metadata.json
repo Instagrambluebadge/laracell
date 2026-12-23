@@ -1,0 +1,6 @@
+{
+  "name": "LARACELL - Virtual Numbers & SMS Verification Platform",
+  "description": "Production-ready virtual phone numbers and SMS verification platform. Instant activation, global coverage, secure wallet, API developer portal, and enterprise management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
